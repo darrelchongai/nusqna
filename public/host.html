@@ -34,6 +34,32 @@
     <div class="row" style="gap:6px"><span class="muted">Show</span><select id="weekSel" style="width:auto"></select></div>
   </div>
 
+  <div class="card" id="sched" style="margin-top:10px">
+    <div id="schedInfo"></div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" class="small" id="schedEdit">Set / change schedule</button>
+      <button type="button" class="small" id="schedOpen">Open now</button>
+      <button type="button" class="small" id="schedClose">Close now</button>
+      <button type="button" class="small" id="schedAuto" hidden>Follow the schedule</button>
+    </div>
+  </div>
+
+  <dialog id="schedDlg" style="border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);color:var(--text);max-width:380px;width:92%">
+    <form id="schedForm">
+      <b id="schedTitle" style="font-weight:500">Lecture schedule</b>
+      <p class="muted" style="margin:4px 0 0">Students can post questions from 30 minutes before the start until 30 minutes after the end. Times are Singapore time.</p>
+      <label for="schedStart">Lecture starts</label>
+      <input id="schedStart" type="datetime-local" required>
+      <label for="schedLen">Length (minutes)</label>
+      <input id="schedLen" type="number" min="15" max="720" step="5" value="180" required>
+      <p class="error" id="schedErr"></p>
+      <div class="row" style="justify-content:flex-end">
+        <button type="button" id="schedCancel">Cancel</button>
+        <button type="submit" class="primary" id="schedGo">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="review"></div>
 
   <div class="row end" style="margin:12px 0">
@@ -138,12 +164,61 @@ let state = null, tab = 'open', weekFilter = 'current', weekSig = '';
 $('tabOpen').onclick = () => { tab = 'open'; render(); };
 $('tabDone').onclick = () => { tab = 'done'; render(); };
 $('weekSel').onchange = () => { weekFilter = $('weekSel').value; render(); };
-$('newWeek').onclick = async () => {
-  const n = state.currentWeek + 1;
-  if (!confirm('Start Week ' + n + '?\n\nNew questions will go under Week ' + n + '. Earlier weeks stay visible to students, who can follow up on them. The code and QR do not change.')) return;
-  weekFilter = 'current';
-  await call('/lectures', 'POST', {});
+// ----- lecture schedule: students can post only from 30 min before the start to 30 min after the end -----
+const SGT = ms => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Asia/Singapore' }).replace(' ', 'T').slice(0, 16);   // for datetime-local
+const fromSGT = v => new Date(v + ':00+08:00').getTime();
+const fmtTime = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Singapore' });
+const fmtFull = ms => fmtDay(ms) + ', ' + fmtTime(ms);
+let schedMode = 'edit';   // 'edit' the current week, or 'new' week
+function openSched(mode) {
+  schedMode = mode;
+  const cur = state.lectures[state.lectures.length - 1], p = state.posting;
+  $('schedTitle').textContent = mode === 'new' ? 'Start Week ' + (state.currentWeek + 1) : 'Schedule for ' + cur.label;
+  $('schedGo').textContent = mode === 'new' ? 'Start Week ' + (state.currentWeek + 1) : 'Save';
+  let start;
+  if (p.startAt) start = mode === 'new' ? p.startAt + 7 * 86400000 : p.startAt;   // next week, same day and time
+  else { start = nowMs(); start -= start % 1800000; }
+  $('schedStart').value = SGT(start);
+  $('schedLen').value = p.durationMin || 180;
+  $('schedErr').textContent = '';
+  $('schedDlg').showModal();
+}
+$('schedCancel').onclick = () => $('schedDlg').close();
+$('schedForm').onsubmit = async e => {
+  e.preventDefault();
+  const startAt = fromSGT($('schedStart').value), durationMin = Number($('schedLen').value);
+  if (!Number.isFinite(startAt)) { $('schedErr').textContent = 'Enter the lecture date and time.'; return; }
+  if (schedMode === 'new') weekFilter = 'current';
+  const r = await call(schedMode === 'new' ? '/lectures' : '/schedule', 'POST', { startAt, durationMin });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); $('schedErr').textContent = d.error || 'Could not save.'; return; }
+  $('schedDlg').close();
 };
+$('newWeek').onclick = () => {
+  const n = state.currentWeek + 1;
+  if (!confirm('Start Week ' + n + '?\n\nNew questions will go under Week ' + n + '. Earlier weeks stay visible to students, who can follow up on them. The code and QR do not change.\n\nNext you set its date and time.')) return;
+  openSched('new');
+};
+$('schedEdit').onclick = () => openSched('edit');
+$('schedOpen').onclick = () => call('/schedule', 'POST', { mode: 'open' });
+$('schedClose').onclick = () => call('/schedule', 'POST', { mode: 'closed' });
+$('schedAuto').onclick = () => call('/schedule', 'POST', { mode: '' });
+function renderSched() {
+  const p = state.posting, n = nowMs(), box = $('schedInfo'); box.textContent = '';
+  let ph = 'open';
+  if (p.hardClosed || p.mode === 'closed') ph = 'closed';
+  else if (p.mode !== 'open' && p.opensAt) ph = n < p.opensAt ? 'before' : n >= p.closesAt ? 'after' : 'open';
+  const status = { open: '🟢 Students can post questions now', before: '⏳ Not open yet', after: '🔴 Posting closed (lecture over)', closed: '🔴 Posting closed by you' }[ph];
+  box.append(el('b', '', status));
+  if (p.mode === 'open') box.append(el('div', 'muted', 'You opened posting manually, whatever the schedule says.'));
+  if (p.startAt) {
+    const end = p.startAt + p.durationMin * 60000;
+    box.append(el('div', 'muted', 'Lecture: ' + fmtFull(p.startAt) + ' to ' + fmtTime(end) + ' (' + p.durationMin + ' min)'));
+    box.append(el('div', 'muted', 'Students can post from ' + fmtTime(p.opensAt) + ' to ' + fmtTime(p.closesAt) + ' (' + p.graceMin + ' min before and after). Reading and voting always work.'));
+  } else box.append(el('div', 'muted', 'No schedule set, so students can post at any time. Set one to limit posting to the lecture.'));
+  $('schedAuto').hidden = !p.mode;
+  $('schedOpen').hidden = p.mode === 'open' || ph === 'open' && !p.hardClosed && p.mode !== 'closed';
+  $('schedClose').hidden = ph === 'closed';
+}
 
 function btn(label, cls, fn) {
   const b = document.createElement('button');
@@ -194,6 +269,7 @@ function render() {
   $('title').textContent = state.title;
   document.title = state.title + ' – Lecturer';
   renderReview();
+  renderSched();
   const cur = state.currentWeek;
   $('weekName').textContent = labelOf(cur);
   $('newWeek').textContent = 'Start Week ' + (cur + 1);
@@ -274,7 +350,7 @@ function render() {
   }
 }
 
-setInterval(() => { if (state && state.questions.filter(isLocked).map(q => q.id).join() !== lockSig) render(); }, 10000);
+setInterval(() => { if (state && state.questions.filter(isLocked).map(q => q.id).join() !== lockSig) render(); else if (state) renderSched(); }, 10000);
 
 const poller = startPolling({
   code, client: 'host', key,

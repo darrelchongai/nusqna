@@ -11,7 +11,7 @@
 <main>
   <h1 id="title">MTM5005 Lecture Q&amp;A</h1>
   <p class="muted">Session <b id="codeLabel"></b> · <b id="weekLabel"></b> · <span id="conn">connecting…</span></p>
-  <div id="closed" class="banner" hidden>Questions are closed for this session.</div>
+  <div id="closed" class="banner" hidden></div>
 
   <form id="ask" class="card">
     <div id="replyBar" style="display:none;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:6px;background:var(--bg)">
@@ -29,7 +29,13 @@
       <span class="muted"><span id="count">0</span>/250</span>
       <button class="primary" id="send" type="submit">Send question</button>
     </div>
-    <p class="muted" style="margin:8px 0 0">Questions with vulgar, hateful or threatening language are held for the lecturer to review before they appear. You can edit or withdraw your own question for 15 minutes after posting, then it is locked. To clarify an earlier question, tap “Follow up” on it. Names and questions are kept for at least a year.</p>
+    <ol class="muted" style="margin:8px 0 0;padding-left:20px">
+      <li>All questions, including those asked in the class (indicate 'asked in class' using the app button), are to be posted for class participation rating.</li>
+      <li>You can edit or withdraw your question after posting for 15 minutes, then it will be locked.</li>
+      <li>To clarify any earlier question in the chat, tap “Follow up”.</li>
+      <li>Questions posted are kept for at least a year.</li>
+      <li>Questions with vulgar, hateful or threatening language will be declined with disciplinary actions.</li>
+    </ol>
   </form>
 
   <h2 id="listTitle">Questions <span class="muted">(tap ▲ to upvote ones you also want answered)</span></h2>
@@ -91,12 +97,31 @@ $('ask').onsubmit = async e => {
     if (r.ok) { $('text').value = ''; $('count').textContent = 0; clearReply(); if (data.held) $('notice').textContent = HELD_MSG; }
     else $('err').textContent = data.error || 'Could not send.';
   } catch { $('err').textContent = 'Network problem – try again.'; }
-  $('send').disabled = !(lastState ? lastState.open : true);
+  $('send').disabled = !postable();
 };
 
 function smallBtn(label, fn, extra = '') { const b = el('button', 'small ' + extra, label); b.onclick = fn; return b; }
 const nowMs = () => Date.now() + (window.qaSkew || 0);   // the server's clock
 const isLocked = q => nowMs() >= q.lockAt;
+// Questions can be posted only during the lecture window (set by the lecturer; 30 minutes either side).
+// Reading and voting always work. The server enforces the same rule.
+function phase() {
+  const p = lastState && lastState.posting;
+  if (!p) return 'open';
+  if (p.hardClosed || p.mode === 'closed') return 'closed';
+  if (p.mode === 'open' || !p.opensAt) return 'open';
+  const n = nowMs();
+  return n < p.opensAt ? 'before' : n >= p.closesAt ? 'after' : 'open';
+}
+const postable = () => phase() === 'open';
+const fmtWhen = ms => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Singapore' }).replace(',', '') + ' (Singapore time)';
+function closedText() {
+  const p = lastState.posting, ph = phase();
+  if (ph === 'before') return 'Questions are not open yet. You can post from ' + fmtWhen(p.opensAt) + ', ' + p.graceMin + ' minutes before the lecture. You can still read and vote.';
+  if (ph === 'after') return 'Questions are closed. Posting ended ' + p.graceMin + ' minutes after the lecture. You can still read and vote.';
+  return 'Questions are closed right now. You can still read and vote.';
+}
+let postSig = '';
 const fmtDay = ms => { const d = new Date(ms), z = { timeZone: 'Asia/Singapore' }; return d.toLocaleDateString('en-GB', { weekday: 'short', ...z }) + ' ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...z }); };
 // "Week 3 · Tue 12 Jan 2026": the week's name and the day it started (Singapore time)
 const weekName = n => { const l = lastState && lastState.lectures.find(x => x.n === n); return l ? l.label + ' · ' + fmtDay(l.startedAt) : 'Week ' + n; };
@@ -181,7 +206,7 @@ function card(q) {
 
   if (!isEditing) {
     const row = el('div', 'row'); row.style.marginTop = '8px';
-    if (!q.status) {
+    if (!q.status && postable()) {
       const fu = smallBtn('↪ Follow up', () => setReply(q));
       fu.title = 'Ask a new question that refers to this one';
       row.append(fu);
@@ -189,8 +214,8 @@ function card(q) {
     if (q.mine && q.status !== 'rejected') {
       if (!q.answered && isLocked(q)) row.append(el('span', 'muted', '🔒 Locked: this question can no longer be edited.'));
       if (!q.answered && !isLocked(q)) {
+        if (postable()) row.append(smallBtn('Edit', () => { editing = { id: q.id, text: q.text, err: '' }; render(lastState); }));
         row.append(
-          smallBtn('Edit', () => { editing = { id: q.id, text: q.text, err: '' }; render(lastState); }),
           smallBtn('Withdraw', async () => {
             if (confirm('Withdraw your question? It will be hidden from everyone.')) await api(`/questions/${q.id}/withdraw`, {});
           }));
@@ -224,8 +249,10 @@ function render(state) {
   document.title = state.title;
   $('weekLabel').textContent = label;
   $('listTitle').firstChild.textContent = 'Questions · ' + label + ' ';
-  $('closed').hidden = state.open;
-  $('send').disabled = !state.open;
+  postSig = phase();
+  $('closed').hidden = postable();
+  if (!postable()) $('closed').textContent = closedText();
+  $('send').disabled = !postable();
   $('earlier').hidden = !state.earlierCount;
   $('earlierSum').textContent = 'Earlier weeks (' + state.earlierCount + ' question' + (state.earlierCount === 1 ? '' : 's') + ')';
   const list = $('list');
@@ -296,7 +323,7 @@ async function goTo(id) {
 const poller = startPolling({ code, client: clientId, onState: render, onStatus: s => $('conn').textContent = s });
 // Questions lock by themselves as time passes, so check now and then (and redraw only when one has just locked).
 setInterval(() => {
-  if (lastState && lastState.questions.filter(isLocked).map(q => q.id).join() !== lockSig) render(lastState);
+  if (lastState && (lastState.questions.filter(isLocked).map(q => q.id).join() !== lockSig || phase() !== postSig)) render(lastState);
 }, 10000);
 </script>
 </body>
