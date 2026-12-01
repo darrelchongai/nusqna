@@ -38,6 +38,15 @@
     </form>
   </div>
 
+  <div class="card" id="backupBox" hidden>
+    <b style="font-weight:500">Backup</b>
+    <p class="muted" style="margin:4px 0 8px">Downloads every module, week, question, answer and vote as one file you keep. The file holds student names, so store it privately.</p>
+    <div class="row">
+      <button type="button" id="backupBtn">Download backup of all modules</button>
+      <span class="muted" id="backupInfo"></span>
+    </div>
+  </div>
+
   <div id="modules" hidden>
     <h2>Your modules</h2>
     <p class="muted" style="margin:0 0 6px">Each module keeps one code and QR for every week. Open it to run a lecture.</p>
@@ -72,7 +81,37 @@ $('signin').onsubmit = async e => {
     $('panel').hidden = false;
     showResume();
     loadHistory();
+    $('backupBox').hidden = false;
+    showBackupInfo();
   } catch { $('gateErr').textContent = 'Could not reach the server.'; }
+};
+
+// Backup of everything in the database. We remember on this device when the last one was made and nudge after a week.
+function showBackupInfo() {
+  let last = 0;
+  try { last = Number(localStorage.getItem('qa-last-backup')) || 0; } catch {}
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  const info = $('backupInfo');
+  info.textContent = days === null ? 'No backup made on this device yet.' : days === 0 ? 'Last backup: today.' : 'Last backup: ' + days + ' day' + (days === 1 ? '' : 's') + ' ago.';
+  info.style.color = days === null || days >= 7 ? 'var(--bad)' : '';
+}
+$('backupBtn').onclick = async () => {
+  const b = $('backupBtn'); b.disabled = true; $('backupInfo').textContent = 'Preparing the backup…'; $('backupInfo').style.color = '';
+  try {
+    const r = await fetch('/api/lecturer/backup', { headers: { 'x-lecturer-token': token }, cache: 'no-store' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Could not make the backup.');
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Singapore' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' }));
+    a.download = 'QnA-backup-' + day + '.json'; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    try { localStorage.setItem('qa-last-backup', String(Date.now())); } catch {}
+    const n = d.sessions.reduce((t, s) => t + s.questions.length, 0);
+    showBackupInfo();
+    $('backupInfo').textContent = 'Saved ' + d.sessions.length + ' module' + (d.sessions.length === 1 ? '' : 's') + ' and ' + n + ' question' + (n === 1 ? '' : 's') + '.';
+  } catch (e) { $('backupInfo').textContent = e.message || 'Could not make the backup.'; $('backupInfo').style.color = 'var(--bad)'; }
+  b.disabled = false;
 };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };

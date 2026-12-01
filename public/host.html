@@ -26,7 +26,7 @@
 
   <div class="row end">
     <h1 id="title" style="margin:0">Lecturer view</h1>
-    <span class="row" style="gap:10px"><button type="button" class="small" id="xlsx" title="All weeks: questions, answers, votes, names and times">Download Excel</button><span class="muted" id="conn">connecting…</span></span>
+    <span class="row" style="gap:10px"><button type="button" class="small" id="present" title="Large-text view of the top questions, with the QR code, for the lecture screen">Projector view</button><button type="button" class="small" id="xlsx" title="All weeks: questions, answers, votes, names and times">Download Excel</button><span class="muted" id="conn">connecting…</span></span>
   </div>
   <p class="muted" id="xlsxMsg" style="margin:4px 0 0"></p>
 
@@ -111,6 +111,7 @@ const call = async (path, method = 'POST', body = {}, extraQuery = '', headers =
   return r;
 };
 
+$('present').onclick = () => window.open('/present?code=' + code + '&key=' + encodeURIComponent(key), '_blank');
 $('xlsx').onclick = async () => {
   const b = $('xlsx'); b.disabled = true; $('xlsxMsg').textContent = 'Preparing the Excel file…';
   try { $('xlsxMsg').textContent = await downloadModuleExcel(code, key); }
@@ -145,7 +146,8 @@ function ensureToken() {
 // Work out a join link students can actually reach (LAN address if we're on localhost).
 Promise.all([fetch('/api/info').then(r => r.json()), window.qrReady]).then(([info]) => {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const host = local && info.lan.length ? `${info.lan[0]}:${info.port}` : location.host;
+  // On Vercel, share the short address (nusqna.vercel.app) rather than the long one the page was opened on.
+  const host = location.hostname.endsWith('.vercel.app') ? 'nusqna.vercel.app' : local && info.lan.length ? `${info.lan[0]}:${info.port}` : location.host;
   const url = `${location.protocol}//${host}/?code=${code}`;
   $('joinUrl').textContent = url;
   $('hint').textContent = local ? 'Students must be on the same Wi-Fi as this computer.' : '';

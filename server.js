@@ -18,6 +18,7 @@ function serveStatic(req, res, url) {
   if (p === '/host') p = '/host.html';
   if (p === '/lecturer') p = '/lecturer.html';
   if (p === '/ask') p = '/ask.html';
+  if (p === '/present') p = '/present.html';
   const file = path.normalize(path.join(PUBLIC, p));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, buf) => {

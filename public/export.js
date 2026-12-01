@@ -40,7 +40,28 @@
       summary.push([l.label, sgDate(l.startAt || l.startedAt), l.startAt ? sg(l.startAt).slice(11) : '', l.durationMin || '', qs.length,
         qs.filter(q => q.status === 'Published').length, qs.filter(q => q.answered).length, qs.filter(q => q.handUp).length, qs.filter(q => q.handUpOk).length]);
     }
-    return { header, rows, summary };
+    // One row per student for class participation. Only published questions count; held, rejected and withdrawn ones are listed apart.
+    const people = new Map();
+    for (const q of d.questions) {
+      const nm = (q.name || '').replace(/\s+/g, ' ').trim();
+      const k = nm.toLowerCase() || '(no name)';
+      if (!people.has(k)) people.set(k, { name: nm || '(no name)', perWeek: new Map(), counted: 0, asked: 0, confirmed: 0, answered: 0, votes: 0, other: 0, first: 0, last: 0 });
+      const p = people.get(k);
+      if (q.status !== 'Published') { p.other++; continue; }
+      p.counted++; p.perWeek.set(q.week, (p.perWeek.get(q.week) || 0) + 1);
+      if (q.handUp) p.asked++;
+      if (q.handUpOk) p.confirmed++;
+      if (q.answered) p.answered++;
+      p.votes += q.votes;
+      if (!p.first || q.createdAt < p.first) p.first = q.createdAt;
+      if (q.createdAt > p.last) p.last = q.createdAt;
+    }
+    const pHeader = ['Student name', 'Questions (published)', ...d.lectures.map(l => l.label), 'Asked in class (student)', 'Confirmed by lecturer', 'Answered by lecturer', 'Votes received',
+      'Held, rejected or withdrawn (not counted)', 'First question (Singapore time)', 'Last question (Singapore time)'];
+    const pRows = [...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map(p => [p.name, p.counted, ...d.lectures.map(l => p.perWeek.get(l.n) || 0),
+      p.asked, p.confirmed, p.answered, p.votes, p.other, sg(p.first), sg(p.last)]);
+    summary.push([], ['Participation sheet: one row per student (names matched ignoring capital letters and extra spaces). Only published questions are counted.']);
+    return { header, rows, summary, pHeader, pRows };
   }
 
   function csv(aoa) {
@@ -57,7 +78,7 @@
     const r = await fetch('/api/sessions/' + encodeURIComponent(code) + '/export?key=' + encodeURIComponent(key), { cache: 'no-store' });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Could not get the questions.');
-    const { header, rows, summary } = build(d);
+    const { header, rows, summary, pHeader, pRows } = build(d);
     const base = 'QnA-' + (d.title || 'module').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-' + d.code + '-' + sgDate(d.exportedAt);
     if (await loadSheetJS()) {
       const wb = XLSX.utils.book_new();
@@ -66,12 +87,16 @@
       ws['!freeze'] = { xSplit: 0, ySplit: 1 };
       const ss = XLSX.utils.aoa_to_sheet(summary);
       ss['!cols'] = [26, 14, 12, 12, 10, 10, 10, 13, 20].map(wch => ({ wch }));
+      const ps = XLSX.utils.aoa_to_sheet([pHeader, ...pRows]);
+      ps['!cols'] = [28, 12, ...d.lectures.map(() => 9), 13, 13, 13, 10, 18, 18, 18].map(wch => ({ wch }));
       XLSX.utils.book_append_sheet(wb, ws, 'Questions');
+      XLSX.utils.book_append_sheet(wb, ps, 'Participation');
       XLSX.utils.book_append_sheet(wb, ss, 'Summary');
       XLSX.writeFile(wb, base + '.xlsx');
       return 'Downloaded ' + rows.length + ' question' + (rows.length === 1 ? '' : 's') + ' as Excel.';
     }
     save(new Blob(['﻿' + csv([header, ...rows])], { type: 'text/csv;charset=utf-8' }), base + '.csv');
-    return 'Excel tools could not load, so a CSV file was saved instead (Excel opens it too).';
+    save(new Blob(['﻿' + csv([pHeader, ...pRows])], { type: 'text/csv;charset=utf-8' }), base + '-participation.csv');
+    return 'Excel tools could not load, so two CSV files were saved instead (questions and participation). Excel opens them too.';
   };
 })();

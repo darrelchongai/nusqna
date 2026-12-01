@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Projector view</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<style>
+  main.pv { max-width: none; padding: 44px 4vw 3vw; }
+  .pv h1 { font-size: clamp(1.4rem, 3vw, 2.4rem); margin: 0; }
+  .pv .sub { font-size: clamp(1rem, 1.6vw, 1.4rem); color: var(--muted); margin: 4px 0 0; }
+  .pvq { display: flex; gap: 2vw; align-items: flex-start; padding: 1.4vw 2vw; margin: 1.2vw 0; }
+  .pvq .n { font-size: clamp(1.4rem, 2.6vw, 2.4rem); font-weight: 700; min-width: 4.5ch; text-align: center; line-height: 1.1; }
+  .pvq .n small { display: block; font-size: .45em; font-weight: 400; color: var(--muted); }
+  .pvq .t { font-size: clamp(1.3rem, 2.8vw, 2.6rem); line-height: 1.25; overflow-wrap: anywhere; }
+  .pvq.first { border-color: var(--accent); border-width: 2px; }
+  .pvq .tag { font-size: clamp(.9rem, 1.3vw, 1.2rem); color: var(--muted); margin-top: .4vw; }
+  .join { text-align: center; flex: none; }
+  .join .code { font-size: clamp(1.6rem, 3vw, 2.6rem); }
+  .pvbar { position: absolute; top: 14px; left: 12px; z-index: 5; display: flex; gap: 6px; }
+  .pvbar button { font-size: .8rem; padding: 4px 10px; border-radius: 99px; }
+  body.hideui .pvbar, body.hideui .theme-box { opacity: 0; transition: opacity .4s; }
+  body.hideui:hover .pvbar, body.hideui:hover .theme-box { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="pvbar"><button type="button" id="fs">Full screen</button><button type="button" id="back">Back to lecturer view</button></div>
+<main class="pv">
+  <div class="row end" style="align-items:flex-start;flex-wrap:nowrap;gap:3vw">
+    <div style="min-width:0">
+      <h1 id="title">Projector view</h1>
+      <p class="sub" id="weekLine"></p>
+      <p class="sub" id="status" style="font-weight:600"></p>
+    </div>
+    <div class="join">
+      <div id="qr" style="width:clamp(110px,12vw,190px);height:clamp(110px,12vw,190px);background:#fff;border-radius:8px;overflow:hidden;margin:0 auto"></div>
+      <div class="code" id="code"></div>
+      <div class="sub" id="joinUrl" style="overflow-wrap:anywhere"></div>
+    </div>
+  </div>
+  <h2 id="listTitle" style="font-size:clamp(1.1rem,1.8vw,1.6rem);margin:2vw 0 0">Top questions</h2>
+  <div id="list"></div>
+  <p class="sub" id="more"></p>
+</main>
+<script src="qrcode.js"></script>
+<script>
+window.qrReady = window.qrcode ? Promise.resolve() : new Promise(done => {
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
+  s.onload = s.onerror = done;
+  document.head.append(s);
+});
+</script>
+<script src="poll.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const P = new URLSearchParams(location.search);
+const code = (P.get('code') || '').toUpperCase(), key = P.get('key') || '';
+if (!code || !key) location.href = '/lecturer';
+$('code').textContent = code;
+$('back').onclick = () => { location.href = '/host?code=' + code + '&key=' + encodeURIComponent(key); };
+$('fs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
+document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; $('fs').textContent = on ? 'Exit full screen' : 'Full screen'; document.body.classList.toggle('hideui', on); });
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const nowMs = () => Date.now() + (window.qaSkew || 0);
+const fmtDay = ms => { const d = new Date(ms), z = { timeZone: 'Asia/Singapore' }; return d.toLocaleDateString('en-GB', { weekday: 'short', ...z }) + ' ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...z }); };
+const fmtTime = ms => new Date(ms).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Singapore' });
+const SHOW = 6;
+let state = null;
+
+// Same short link as the lecturer page: students are best sent to nusqna.vercel.app.
+Promise.all([fetch('/api/info').then(r => r.json()).catch(() => ({ lan: [] })), window.qrReady]).then(([info]) => {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const host = location.hostname.endsWith('.vercel.app') ? 'nusqna.vercel.app' : (local && info.lan && info.lan.length ? info.lan[0] + ':' + info.port : location.host);
+  const url = location.protocol + '//' + host + '/?code=' + code;
+  $('joinUrl').textContent = host;
+  if (!window.qrcode) return;
+  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+  $('qr').querySelector('svg').style.cssText = 'width:100%;height:100%;display:block';
+});
+
+function statusText(p) {
+  const n = nowMs();
+  let ph = 'open';
+  if (p.hardClosed || p.mode === 'closed') ph = 'closed';
+  else if (p.mode !== 'open' && p.opensAt) ph = n < p.opensAt ? 'before' : n >= p.closesAt ? 'after' : 'open';
+  return { open: ['Questions are open. Join with the code or QR.', 'var(--good)'], before: ['Questions open at ' + fmtTime(p.opensAt || 0), 'var(--muted)'],
+    after: ['Questions are closed', 'var(--muted)'], closed: ['Questions are closed', 'var(--muted)'] }[ph];
+}
+
+// Student names are never shown here: only the question, its votes and whether it was asked in class.
+function render() {
+  if (!state) return;
+  document.title = state.title + ' – Projector';
+  $('title').textContent = state.title;
+  const cur = state.lectures[state.lectures.length - 1];
+  $('weekLine').textContent = cur.label + ' · ' + fmtDay(cur.startedAt);
+  const [txt, col] = statusText(state.posting); $('status').textContent = txt; $('status').style.color = col;
+  const qs = state.questions.filter(q => q.week === state.currentWeek && !q.answered)
+    .sort((a, b) => b.votes - a.votes || a.createdAt - b.createdAt);
+  const list = $('list'); list.textContent = '';
+  $('listTitle').textContent = 'Top questions' + (qs.length ? ' (' + qs.length + ' waiting)' : '');
+  if (!qs.length) list.append(el('div', 'empty', 'No questions waiting. Scan the QR code to ask one.'));
+  qs.slice(0, SHOW).forEach((q, i) => {
+    const c = el('div', 'card pvq' + (i === 0 ? ' first' : ''));
+    const n = el('div', 'n', '▲ ' + q.votes); n.append(el('small', '', q.votes === 1 ? 'vote' : 'votes'));
+    const body = el('div'); body.style.minWidth = '0';
+    body.append(el('div', 't', q.text));
+    if (q.handUp) body.append(el('div', 'tag', '✋ Asked in class' + (q.handUpOk ? ' ✓' : '')));
+    c.append(n, body); list.append(c);
+  });
+  $('more').textContent = qs.length > SHOW ? '+ ' + (qs.length - SHOW) + ' more on the lecturer page' : '';
+}
+setInterval(render, 15000);   // keeps the open/closed status right as the clock moves
+
+const poller = startPolling({
+  code, client: 'host', key,
+  onStatus: () => {},
+  onState: s => {
+    state = s;
+    if (!state.isHost) { poller.stop(); document.body.innerHTML = '<main><p class="error">Invalid lecturer key. <a href="/lecturer">Go back</a></p></main>'; return; }
+    render();
+  },
+});
+</script>
+</body>
+</html>
