@@ -10,22 +10,22 @@
 <body>
 <main>
   <h1>Welcome to A/P Darrel Chong's Live Lecture Q&amp;A App</h1>
-  <p class="muted">Intermodal Freight Transport and Logistics. Ask questions during the lecture and your lecturer sees them live.</p>
+  <p class="muted">Ask questions during the lecture and your lecturer sees them live.</p>
 
   <div class="card">
-    <h2 style="margin-top:0">Join the lecture</h2>
+    <h2 style="margin-top:0">Students: Join the lecture</h2>
     <form id="join">
-      <label for="code">Session code (shown on the lecture screen)</label>
+      <label for="code">Session code</label>
       <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="e.g. K7M2Q" required>
-      <p class="error" id="joinErr"></p>
-      <button class="primary" type="submit">Join</button>
+      <p class="error" id="joinErr" style="min-height:0;margin:8px 0"></p>
+      <button class="primary" type="submit" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:130px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/></svg>Join</button>
     </form>
   </div>
 
   <div class="card">
-    <h2 style="margin-top:0">Lecturer</h2>
-    <p class="muted" style="margin:0 0 10px">Start or manage a session. A passcode is required.</p>
-    <a href="/lecturer"><button type="button">Lecturer sign-in</button></a>
+    <h2 style="margin-top:0">Lecturer: Activate the app</h2>
+    <p class="muted" style="margin:0 0 10px">Start a session.</p>
+    <a href="/lecturer"><button type="button" class="primary" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:130px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4l18 0"/><path d="M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10"/><path d="M12 16l0 4"/><path d="M9 20l6 0"/><path d="M8 12l3 -3l2 2l3 -3"/></svg>Access</button></a>
   </div>
 </main>
 <script>
