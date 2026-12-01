@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>A/P Darrel Chong's Live Lecture Q&amp;A App – Lecturer sign-in</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main>
+  <h1>Welcome to A/P Darrel Chong's Live Lecture Q&amp;A App</h1>
+
+  <div class="card" id="gate">
+    <p class="muted" style="margin:0 0 4px">Enter the lecturer passcode to continue.</p>
+    <form id="signin">
+      <label for="passcode">Lecturer passcode</label>
+      <input id="passcode" type="password" autocomplete="current-password" required autofocus>
+      <p class="error" id="gateErr"></p>
+      <div class="row">
+        <button class="primary" type="submit">Continue</button>
+        <a href="/" class="muted">Back to student page</a>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" id="panel" hidden>
+    <p class="muted" style="margin:0 0 4px">Signed in. Open a module to run this week's lecture, or start a new module (new code and QR) for a new class. Students use the same code and QR all term.</p>
+    <form id="create">
+      <label for="title">New module title (optional)</label>
+      <input id="title" maxlength="80" placeholder="e.g. MTM5005 – Intermodal Freight Transport and Logistics">
+      <p class="error" id="createErr"></p>
+      <div class="row">
+        <button class="primary" type="submit">Start a new module (new code and QR)</button>
+        <button type="button" id="resume" hidden>Resume last session</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="modules" hidden>
+    <h2>Your modules</h2>
+    <p class="muted" style="margin:0 0 6px">Each module keeps one code and QR for every week. Open it to run a lecture.</p>
+    <div id="modulesList"></div>
+  </div>
+
+  <div id="history" hidden>
+    <h2>Activity by day</h2>
+    <p class="muted" style="margin:0 0 6px">Grouped by the day students posted their questions (Singapore time), newest first.</p>
+    <div id="historyList" class="muted">Loading…</div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = null;
+
+$('signin').onsubmit = async e => {
+  e.preventDefault();
+  $('gateErr').textContent = '';
+  try {
+    const r = await fetch('/api/lecturer/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: $('passcode').value }),
+    });
+    const s = await r.json();
+    if (!r.ok) { $('gateErr').textContent = s.error || 'Could not sign in.'; return; }
+    token = s.token;
+    sessionStorage.setItem('qa-token', token); // lets the session page delete without asking again for 30 minutes
+    $('passcode').value = '';
+    $('gate').hidden = true;
+    $('panel').hidden = false;
+    showResume();
+    loadHistory();
+  } catch { $('gateErr').textContent = 'Could not reach the server.'; }
+};
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const fmtDate = d => new Date(d + 'T12:00:00+08:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Singapore' });
+const fmtTime = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Singapore' });
+
+function renderModules(days) {
+  const map = new Map();
+  for (const d of days) for (const s of d.sessions) {
+    const m = map.get(s.code) || { ...s, questions: 0, last: '' };
+    m.questions += s.questions.length;
+    if (d.date > m.last) m.last = d.date;
+    map.set(s.code, m);
+  }
+  const list = [...map.values()].sort((a, b) => b.createdAt - a.createdAt);
+  const box = $('modulesList'); box.textContent = '';
+  $('modules').hidden = !list.length;
+  for (const m of list) {
+    const row = el('div', 'card row end');
+    const info = el('div'); info.style.minWidth = '0';
+    const t = el('div', '', m.title); t.style.fontWeight = '500'; t.style.overflowWrap = 'anywhere';
+    info.append(t, el('div', 'muted', 'Code ' + m.code + ' · ' + m.weeks + ' week' + (m.weeks === 1 ? '' : 's') + ' · ' + m.questions + ' question' + (m.questions === 1 ? '' : 's') + ' · last activity ' + m.last));
+    const open = el('button', 'primary', 'Open');
+    open.onclick = () => location.href = `/host?code=${m.code}&key=${m.hostKey}`;
+    row.append(info, open);
+    box.append(row);
+  }
+}
+
+async function loadHistory() {
+  $('history').hidden = false;
+  const box = $('historyList');
+  try {
+    const r = await fetch('/api/lecturer/history', { headers: { 'x-lecturer-token': token } });
+    const data = await r.json();
+    if (!r.ok) { box.textContent = data.error || 'Could not load history.'; return; }
+    box.textContent = '';
+    renderModules(data.days);
+    if (!data.days.length) { box.textContent = 'No sessions yet.'; return; }
+    data.days.forEach((day, i) => {
+      const nq = day.sessions.reduce((n, s) => n + s.questions.length, 0);
+      const det = el('details', 'card');
+      det.open = i === 0;
+      const sum = el('summary', '', `${fmtDate(day.date)} · ${day.sessions.length} session${day.sessions.length === 1 ? '' : 's'} · ${nq} question${nq === 1 ? '' : 's'}`);
+      sum.style.cursor = 'pointer'; sum.style.fontWeight = '500';
+      det.append(sum);
+      for (const s of day.sessions) {
+        const head = el('div', 'row end'); head.style.margin = '12px 0 4px';
+        head.append(el('span', '', `${s.title} (${s.code})`));
+        const open = el('button', '', 'Open session');
+        open.onclick = () => location.href = `/host?code=${s.code}&key=${s.hostKey}`;
+        head.append(open);
+        det.append(head);
+        if (!s.questions.length) det.append(el('div', 'muted', 'No questions posted.'));
+        for (const q of s.questions) {
+          const row = el('div', 'q'); row.style.cssText = 'padding:6px 0;border-top:1px solid var(--line)';
+          const v = el('div', 'vote'); v.append('▲'); v.append(el('small', '', String(q.votes)));
+          const body = el('div', 'body', q.text);
+          const meta = el('div', 'meta', `${q.name || 'Anonymous'} · ${fmtTime(q.createdAt)}`);
+          if (q.edited) meta.append(el('span', 'edited', 'edited'));
+          if (q.handUp) meta.append(el('span', 'hand', '✋ Asked in class' + (q.handUpOk ? ' ✓ confirmed' : ' (not confirmed)')));
+          if (q.answered) meta.append(el('span', 'badge', q.answer ? 'Answered' : 'Answered in Class'));
+          if (q.held) meta.append(el('span', 'badge warn', 'Awaiting review'));
+          if (q.rejected) meta.append(el('span', 'badge bad', 'Rejected'));
+          if (q.withdrawn) meta.append(el('span', 'badge bad', 'Withdrawn by student'));
+          body.append(meta);
+          if (q.answer) {
+            const a = el('div', 'answer');
+            a.append(el('span', 'who', `Your answer · 👍 ${q.noted} noted`), document.createTextNode(q.answer));
+            body.append(a);
+          }
+          row.append(v, body);
+          det.append(row);
+        }
+      }
+      box.append(det);
+    });
+  } catch { box.textContent = 'Could not load history.'; }
+}
+
+$('create').onsubmit = async e => {
+  e.preventDefault();
+  $('createErr').textContent = '';
+  try {
+    const r = await fetch('/api/sessions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, title: $('title').value.trim() || 'MTM5005 Lecture Q&A' }),
+    });
+    const s = await r.json();
+    if (!r.ok) { $('createErr').textContent = s.error || 'Could not start a session.'; return; }
+    localStorage.setItem('qa-host', JSON.stringify(s));
+    location.href = `/host?code=${s.code}&key=${s.hostKey}`;
+  } catch { $('createErr').textContent = 'Could not reach the server.'; }
+};
+
+function showResume() {
+  try {
+    const last = JSON.parse(localStorage.getItem('qa-host') || 'null');
+    if (!last) return;
+    fetch('/api/sessions/' + last.code).then(r => {
+      if (!r.ok) return;
+      $('resume').hidden = false;
+      $('resume').textContent = 'Open your last module (' + last.code + ')';
+      $('resume').onclick = () => location.href = `/host?code=${last.code}&key=${last.hostKey}`;
+    });
+  } catch {}
+}
+</script>
+</body>
+</html>

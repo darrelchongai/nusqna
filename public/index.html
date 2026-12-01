@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A/P Darrel Chong's Live Lecture Q&amp;A App</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main>
+  <h1>Welcome to A/P Darrel Chong's Live Lecture Q&amp;A App</h1>
+  <p class="muted">Intermodal Freight Transport and Logistics. Ask questions during the lecture and your lecturer sees them live.</p>
+
+  <div class="card">
+    <h2 style="margin-top:0">Join the lecture</h2>
+    <form id="join">
+      <label for="code">Session code (shown on the lecture screen)</label>
+      <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="e.g. K7M2Q" required>
+      <p class="error" id="joinErr"></p>
+      <button class="primary" type="submit">Join</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Lecturer</h2>
+    <p class="muted" style="margin:0 0 10px">Start or manage a session. A passcode is required.</p>
+    <a href="/lecturer"><button type="button">Lecturer sign-in</button></a>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+if (params.get('code')) $('code').value = params.get('code').toUpperCase();
+
+$('join').onsubmit = async e => {
+  e.preventDefault();
+  const code = $('code').value.trim().toUpperCase();
+  const r = await fetch('/api/sessions/' + encodeURIComponent(code));
+  if (!r.ok) { $('joinErr').textContent = 'No session with that code. Check and try again.'; return; }
+  location.href = '/ask?code=' + code;
+};
+</script>
+</body>
+</html>

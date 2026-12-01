@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTM5005 – Ask a question</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main>
+  <h1 id="title">MTM5005 Lecture Q&amp;A</h1>
+  <p class="muted">Session <b id="codeLabel"></b> · <b id="weekLabel"></b> · <span id="conn">connecting…</span></p>
+  <div id="closed" class="banner" hidden>Questions are closed for this session.</div>
+
+  <form id="ask" class="card">
+    <div id="replyBar" style="display:none;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:6px;background:var(--bg)">
+      <span class="muted" style="min-width:0;overflow-wrap:anywhere">↪ Following up on <b id="replyText" style="font-weight:600"></b></span>
+      <button type="button" class="small" id="replyClear">✕ Cancel</button>
+    </div>
+    <label for="text">Your question</label>
+    <textarea id="text" maxlength="500" placeholder="Type your question…" required></textarea>
+    <label for="name">Name (optional – leave blank to stay anonymous)</label>
+    <input id="name" maxlength="40" autocomplete="off">
+    <p class="error" id="err"></p>
+    <p class="notice" id="notice"></p>
+    <div class="row end">
+      <span class="muted"><span id="count">0</span>/500</span>
+      <button class="primary" id="send" type="submit">Send question</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Questions with vulgar, hateful or threatening language are held for the lecturer to review before they appear. You can edit or withdraw your own question for 15 minutes after posting, then it is locked. To clarify an earlier question, tap “Follow up” on it. Names and questions are kept for at least a year.</p>
+  </form>
+
+  <h2 id="listTitle">Questions <span class="muted">(tap ▲ to upvote ones you also want answered)</span></h2>
+  <div id="list"></div>
+
+  <details id="earlier" class="card" hidden>
+    <summary id="earlierSum" style="cursor:pointer;font-weight:500">Earlier weeks</summary>
+    <input id="search" type="search" placeholder="Search earlier questions and answers…" style="margin:10px 0 0">
+    <div id="archiveList"></div>
+  </details>
+</main>
+<script src="poll.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const code = (new URLSearchParams(location.search).get('code') || '').toUpperCase();
+if (!code) location.href = '/';
+$('codeLabel').textContent = code;
+
+let clientId = localStorage.getItem('qa-client');
+if (!clientId) { clientId = crypto.randomUUID().replace(/-/g, ''); localStorage.setItem('qa-client', clientId); }
+$('name').value = localStorage.getItem('qa-name') || '';
+
+const HELD_MSG = 'Thanks. Your question is being held for the lecturer to review before it appears.';
+let lastState = null;
+let editing = null;       // { id, text, err } while a student edits one of their own questions
+let replyTarget = null;   // the earlier question a new question follows up on
+let archive = [], archiveTimer = null;
+
+const api = async (path, body) => {
+  const r = await fetch(`/api/sessions/${code}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: clientId, ...body }) });
+  if (r.ok) { poller.refresh(); if ($('earlier').open) loadArchive(); }
+  return r;
+};
+
+function setReply(q) {
+  replyTarget = { id: q.id, text: q.text.slice(0, 120), week: q.week };
+  $('replyText').textContent = '“' + replyTarget.text + '”';
+  $('replyBar').style.display = 'flex';
+  $('ask').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('text').focus();
+}
+function clearReply() { replyTarget = null; $('replyBar').style.display = 'none'; }
+$('replyClear').onclick = clearReply;
+
+$('text').oninput = () => $('count').textContent = $('text').value.length;
+
+$('ask').onsubmit = async e => {
+  e.preventDefault();
+  $('err').textContent = ''; $('notice').textContent = '';
+  $('send').disabled = true;
+  localStorage.setItem('qa-name', $('name').value);
+  try {
+    const r = await api('/questions', { text: $('text').value, name: $('name').value, replyTo: replyTarget ? replyTarget.id : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) { $('text').value = ''; $('count').textContent = 0; clearReply(); if (data.held) $('notice').textContent = HELD_MSG; }
+    else $('err').textContent = data.error || 'Could not send.';
+  } catch { $('err').textContent = 'Network problem – try again.'; }
+  $('send').disabled = !(lastState ? lastState.open : true);
+};
+
+function smallBtn(label, fn, extra = '') { const b = el('button', 'small ' + extra, label); b.onclick = fn; return b; }
+const nowMs = () => Date.now() + (window.qaSkew || 0);   // the server's clock
+const isLocked = q => nowMs() >= q.lockAt;
+const fmtDay = ms => { const d = new Date(ms), z = { timeZone: 'Asia/Singapore' }; return d.toLocaleDateString('en-GB', { weekday: 'short', ...z }) + ' ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...z }); };
+// "Week 3 · Tue 12 Jan 2026": the week's name and the day it started (Singapore time)
+const weekName = n => { const l = lastState && lastState.lectures.find(x => x.n === n); return l ? l.label + ' · ' + fmtDay(l.startedAt) : 'Week ' + n; };
+let lockSig = '', lockTimer = null;
+// Redraw exactly when the next unlocked question locks.
+function scheduleLock(state) {
+  clearTimeout(lockTimer);
+  const next = Math.min(...state.questions.filter(q => !isLocked(q)).map(q => q.lockAt));
+  if (isFinite(next)) lockTimer = setTimeout(() => lastState && render(lastState), Math.max(200, next - nowMs() + 150));
+}
+
+function card(q) {
+  const c = el('div', 'card q' + (q.answered ? ' answered' : '') + (q.status ? ' ' + q.status : ''));
+  c.dataset.qid = q.id;
+
+  if (!q.status) {
+    const v = el('button', 'vote' + (q.voted ? ' on' : ''));
+    v.innerHTML = '▲<small></small>';
+    v.querySelector('small').textContent = q.votes;
+    v.title = q.voted ? 'Remove your vote' : 'Upvote';
+    v.onclick = () => api(`/questions/${q.id}/vote`, {});
+    c.append(v);
+  }
+
+  const body = el('div', 'body');
+  const isEditing = editing && editing.id === q.id;
+  if (isEditing) {
+    const ta = el('textarea'); ta.maxLength = 500; ta.value = editing.text;
+    ta.oninput = () => { editing.text = ta.value; };
+    const err = el('p', 'error', editing.err || '');
+    const row = el('div', 'row');
+    row.append(
+      smallBtn('Save', async () => {
+        const r = await api(`/questions/${q.id}/edit`, { text: editing.text });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { editing.err = d.error || 'Could not save.'; render(lastState); return; }
+        editing = null;
+        $('notice').textContent = d.held ? HELD_MSG : '';
+        render(lastState);
+      }, 'primary'),
+      smallBtn('Cancel', () => { editing = null; render(lastState); }));
+    body.append(ta, err, row);
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+  } else {
+    body.append(el('div', 'text', q.text));
+  }
+
+  const meta = el('div', 'meta', (q.name || 'Anonymous') + (q.mine ? ' (you)' : ''));
+  if (q.edited) meta.append(el('span', 'edited', 'edited'));
+  if (q.handUp) {
+    const h = el('span', 'hand', '✋ Asked in class');
+    if (q.handUpOk) { const t = el('span', '', ' ✓'); t.style.cssText = 'color:var(--good);font-weight:600'; h.append(t); }
+    h.title = q.handUpOk ? 'Asked out loud in class. Confirmed by the lecturer' : 'Marked by the student as also asked out loud in class';
+    meta.append(h);
+  }
+  if (q.followUps) meta.append(el('span', 'hand', '💬 ' + q.followUps + ' follow-up' + (q.followUps === 1 ? '' : 's')));
+  if (q.answered) meta.append(el('span', 'badge', q.answer ? 'Answered' : 'Answered in Class'));
+  if (q.status === 'review') meta.append(el('span', 'badge warn', 'Waiting for lecturer review'));
+  if (q.status === 'rejected') meta.append(el('span', 'badge bad', 'Not published'));
+  body.append(meta);
+
+  if (q.replyTo) {
+    const ref = el('div', 'muted'); ref.style.marginTop = '4px';
+    const lk = el('button', 'linklike', '“' + q.replyTo.text + '” (' + weekName(q.replyTo.week) + ')');
+    lk.type = 'button'; lk.onclick = () => goTo(q.replyTo.id);
+    ref.append('↪ Follow-up to ', lk);
+    body.append(ref);
+  }
+
+  if (q.status === 'review') body.append(el('div', 'muted', 'Only you can see this until the lecturer approves it. You can edit or withdraw it.'));
+  if (q.status === 'rejected') body.append(el('div', 'muted', 'The lecturer decided not to publish this question.'));
+
+  if (q.answer) {
+    const a = el('div', 'answer');
+    a.append(el('span', 'who', "Lecturer's answer"), document.createTextNode(q.answer));
+    body.append(a);
+    const n = smallBtn('👍 Noted' + (q.noted ? ` (${q.noted})` : ''), () => api(`/questions/${q.id}/noted`, {}), 'noted' + (q.notedByMe ? ' on' : ''));
+    n.title = q.notedByMe ? 'Tap to remove' : "Tap to show you've read this answer";
+    n.style.marginTop = '8px';
+    body.append(n);
+  }
+
+  if (!isEditing) {
+    const row = el('div', 'row'); row.style.marginTop = '8px';
+    if (!q.status) {
+      const fu = smallBtn('↪ Follow up', () => setReply(q));
+      fu.title = 'Ask a new question that refers to this one';
+      row.append(fu);
+    }
+    if (q.mine && q.status !== 'rejected') {
+      if (!q.answered && isLocked(q)) row.append(el('span', 'muted', '🔒 Locked: this question can no longer be edited.'));
+      if (!q.answered && !isLocked(q)) {
+        row.append(
+          smallBtn('Edit', () => { editing = { id: q.id, text: q.text, err: '' }; render(lastState); }),
+          smallBtn('Withdraw', async () => {
+            if (confirm('Withdraw your question? It will be hidden from everyone.')) await api(`/questions/${q.id}/withdraw`, {});
+          }));
+      }
+      if (!q.status) {
+        const hb = smallBtn(q.handUp ? '✋ Asked in class (undo)' : '✋ I asked this in class', () => api(`/questions/${q.id}/handup`, {}), q.handUp ? 'on' : '');
+        hb.title = 'Mark that you also asked this question out loud in class';
+        row.append(hb);
+      }
+    }
+    if (row.children.length) body.append(row);
+  }
+
+  c.append(body);
+  return c;
+}
+
+// ----- this week -----
+function render(state) {
+  lastState = state;
+  lockSig = state.questions.filter(isLocked).map(q => q.id).join();
+  scheduleLock(state);
+  if (editing) { // a question that locks while its owner is editing it
+    const eq = state.questions.find(x => x.id === editing.id);
+    if (eq && isLocked(eq)) $('notice').textContent = 'That question is now locked and can no longer be edited.';
+    if (!eq || isLocked(eq)) editing = null;
+  }
+  const thisWeek = state.lectures[state.lectures.length - 1];
+  const label = thisWeek.label + ' · ' + fmtDay(thisWeek.startedAt);
+  $('title').textContent = state.title;
+  document.title = state.title;
+  $('weekLabel').textContent = label;
+  $('listTitle').firstChild.textContent = 'Questions · ' + label + ' ';
+  $('closed').hidden = state.open;
+  $('send').disabled = !state.open;
+  $('earlier').hidden = !state.earlierCount;
+  $('earlierSum').textContent = 'Earlier weeks (' + state.earlierCount + ' question' + (state.earlierCount === 1 ? '' : 's') + ')';
+  const list = $('list');
+  list.textContent = '';
+  // Unanswered first, by votes then oldest; answered at the bottom.
+  const qs = [...state.questions].sort((a, b) =>
+    a.answered - b.answered || b.votes - a.votes || a.createdAt - b.createdAt);
+  if (!qs.length) { list.append(el('div', 'empty', 'No questions yet this week. Be the first!' + (state.earlierCount ? ' Earlier weeks are below.' : ''))); return; }
+  for (const q of qs) list.append(card(q));
+}
+
+// ----- earlier weeks (loaded when opened, searchable, refreshed while open) -----
+// Each earlier week is its own collapsible group, labelled "Week N · date". They stay open/closed across refreshes.
+const openWeeks = new Set();
+function renderArchive() {
+  const box = $('archiveList'); box.textContent = '';
+  const term = $('search').value.trim().toLowerCase();
+  const qs = archive.filter(q => !term || q.text.toLowerCase().includes(term) || (q.answer || '').toLowerCase().includes(term));
+  if (!qs.length) { box.append(el('div', 'empty', archive.length ? 'No earlier question matches your search.' : 'Nothing from earlier weeks yet.')); return; }
+  const weeks = [...new Set(qs.map(q => q.week))].sort((a, b) => b - a);
+  for (const w of weeks) {
+    const group = qs.filter(q => q.week === w).sort((a, b) => b.votes - a.votes || a.createdAt - b.createdAt);
+    const det = el('details'); det.dataset.week = w;
+    det.style.cssText = 'border-top:1px solid var(--line);padding:8px 0';
+    det.open = !!term || openWeeks.has(w);   // while searching, show every week that has a match
+    det.addEventListener('toggle', () => { if ($('search').value.trim()) return; if (det.open) openWeeks.add(w); else openWeeks.delete(w); });
+    const sum = el('summary', '', weekName(w) + ' · ' + group.length + ' question' + (group.length === 1 ? '' : 's'));
+    sum.style.cssText = 'cursor:pointer;font-weight:600';
+    det.append(sum);
+    for (const q of group) det.append(card(q));
+    box.append(det);
+  }
+}
+async function loadArchive() {
+  try {
+    const r = await fetch(`/api/sessions/${code}/archive?client=${clientId}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d.now) window.qaSkew = d.now - Date.now();
+    archive = d.questions;
+    renderArchive();
+  } catch {}
+}
+$('earlier').addEventListener('toggle', () => {
+  clearInterval(archiveTimer);
+  if ($('earlier').open) { loadArchive(); archiveTimer = setInterval(loadArchive, 20000); }
+});
+$('search').oninput = renderArchive;
+
+// Jump to a question (this week or earlier), opening the earlier weeks if needed.
+async function goTo(id) {
+  let target = document.querySelector(`[data-qid="${id}"]`);
+  if (!target) {
+    $('search').value = '';
+    $('earlier').open = true;
+    await loadArchive();
+    target = document.querySelector(`[data-qid="${id}"]`);
+  }
+  const group = target && target.closest('details[data-week]');
+  if (group) group.open = true;   // the earlier week that holds it
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.style.outline = '2px solid var(--accent)';
+    setTimeout(() => { target.style.outline = ''; }, 2500);
+  }
+}
+
+const poller = startPolling({ code, client: clientId, onState: render, onStatus: s => $('conn').textContent = s });
+// Questions lock by themselves as time passes, so check now and then (and redraw only when one has just locked).
+setInterval(() => {
+  if (lastState && lastState.questions.filter(isLocked).map(q => q.id).join() !== lockSig) render(lastState);
+}, 10000);
+</script>
+</body>
+</html>

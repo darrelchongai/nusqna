@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecturer view</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main>
+  <div class="card row" style="gap:16px;flex-wrap:nowrap">
+    <div id="qr" title="Scan to join" style="flex:0 0 150px;width:150px;height:150px;background:#fff;border-radius:8px;overflow:hidden"></div>
+    <div style="min-width:0">
+      <div class="muted">Scan the QR code, or open the link and enter this code</div>
+      <div class="code" id="code"></div>
+      <div class="muted" style="margin-top:8px;overflow-wrap:anywhere">Join link: <b id="joinUrl"></b></div>
+      <div class="muted" id="hint"></div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="small" id="copyLink">Copy link</button>
+        <button type="button" class="small" id="dlQr" hidden>Download QR</button>
+      </div>
+      <div class="muted" style="margin-top:6px">This code and QR stay the same for the whole module. Start a new week for each lecture.</div>
+    </div>
+  </div>
+
+  <div class="row end">
+    <h1 id="title" style="margin:0">Lecturer view</h1>
+    <span class="muted" id="conn">connecting…</span>
+  </div>
+
+  <div class="row end" style="margin:10px 0 0">
+    <div class="row"><b id="weekName"></b><button type="button" class="small primary" id="newWeek"></button></div>
+    <div class="row" style="gap:6px"><span class="muted">Show</span><select id="weekSel" style="width:auto"></select></div>
+  </div>
+
+  <div id="review"></div>
+
+  <div class="row end" style="margin:12px 0">
+    <div class="row tabs">
+      <button id="tabOpen" class="active">Unanswered (<span id="nOpen">0</span>)</button>
+      <button id="tabDone">Answered (<span id="nDone">0</span>)</button>
+    </div>
+    <span class="hand" id="lockNote" title="Students can edit or withdraw their own question for 15 minutes after posting. After that it is locked automatically.">🔒 Questions locked 15 min after posting</span>
+  </div>
+
+  <div id="list"></div>
+</main>
+<dialog id="pw" style="border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card);color:var(--text);max-width:320px;width:90%">
+  <form id="pwForm">
+    <b style="font-weight:500">Lecturer passcode</b>
+    <p class="muted" style="margin:4px 0 0">Needed to delete data. Only the lecturer can do this.</p>
+    <input id="pwInput" type="password" autocomplete="current-password" required style="margin-top:10px">
+    <p class="error" id="pwErr"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" id="pwCancel">Cancel</button>
+      <button type="submit" class="primary">Continue</button>
+    </div>
+  </form>
+</dialog>
+<script src="qrcode.js"></script>
+<script>
+// Local copy (qrcode.js) is used when present; otherwise load the identical file from a CDN.
+window.qrReady = window.qrcode ? Promise.resolve() : new Promise(done => {
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
+  s.onload = s.onerror = done;
+  document.head.append(s);
+});
+</script>
+<script src="poll.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const p = new URLSearchParams(location.search);
+const code = (p.get('code') || '').toUpperCase(), key = p.get('key') || '';
+if (!code || !key) location.href = '/lecturer';
+$('code').textContent = code;
+
+const call = async (path, method = 'POST', body = {}, extraQuery = '', headers = {}) => {
+  const r = await fetch(`/api/sessions/${code}${path}?key=${encodeURIComponent(key)}${extraQuery}`,
+    { method, headers: { 'Content-Type': 'application/json', ...headers }, body: method === 'DELETE' ? undefined : JSON.stringify(body) });
+  if (r.ok) poller.refresh();
+  return r;
+};
+
+// Deleting needs the lecturer passcode. A sign-in lasts 30 minutes; after that we ask again.
+function ensureToken() {
+  const t = sessionStorage.getItem('qa-token');
+  if (t !== null && (t === '' || Number(t.split('.')[0]) > Date.now() + 5000)) return Promise.resolve(t);
+  return new Promise(resolve => {
+    const dlg = $('pw'), form = $('pwForm'), err = $('pwErr'), input = $('pwInput');
+    err.textContent = ''; input.value = '';
+    dlg.showModal(); input.focus();
+    $('pwCancel').onclick = () => { dlg.close(); resolve(null); };
+    dlg.oncancel = () => resolve(null);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      err.textContent = '';
+      try {
+        const r = await fetch('/api/lecturer/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: input.value }) });
+        const s = await r.json();
+        if (!r.ok) { err.textContent = s.error || 'Could not sign in.'; return; }
+        sessionStorage.setItem('qa-token', s.token);
+        dlg.close(); resolve(s.token);
+      } catch { err.textContent = 'Could not reach the server.'; }
+    };
+  });
+}
+
+// Work out a join link students can actually reach (LAN address if we're on localhost).
+Promise.all([fetch('/api/info').then(r => r.json()), window.qrReady]).then(([info]) => {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const host = local && info.lan.length ? `${info.lan[0]}:${info.port}` : location.host;
+  const url = `${location.protocol}//${host}/?code=${code}`;
+  $('joinUrl').textContent = url;
+  $('hint').textContent = local ? 'Students must be on the same Wi-Fi as this computer.' : '';
+  $('copyLink').onclick = async () => {
+    try { await navigator.clipboard.writeText(url); $('copyLink').textContent = 'Copied'; } catch { $('copyLink').textContent = 'Select the link above'; }
+    setTimeout(() => { $('copyLink').textContent = 'Copy link'; }, 1800);
+  };
+  if (!window.qrcode) return; // library unavailable: the link and code above still work
+  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  // Always black on white so phone cameras can read it, in dark mode too.
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true });
+  $('qr').querySelector('svg').style.cssText = 'width:100%;height:100%;display:block';
+  $('dlQr').hidden = false;
+  $('dlQr').onclick = () => {
+    const svg = new XMLSerializer().serializeToString($('qr').querySelector('svg'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    a.download = 'questions-QR-' + code + '.svg';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+});
+
+let state = null, tab = 'open', weekFilter = 'current', weekSig = '';
+$('tabOpen').onclick = () => { tab = 'open'; render(); };
+$('tabDone').onclick = () => { tab = 'done'; render(); };
+$('weekSel').onchange = () => { weekFilter = $('weekSel').value; render(); };
+$('newWeek').onclick = async () => {
+  const n = state.currentWeek + 1;
+  if (!confirm('Start Week ' + n + '?\n\nNew questions will go under Week ' + n + '. Earlier weeks stay visible to students, who can follow up on them. The code and QR do not change.')) return;
+  weekFilter = 'current';
+  await call('/lectures', 'POST', {});
+};
+
+function btn(label, cls, fn) {
+  const b = document.createElement('button');
+  b.textContent = label; if (cls) b.className = cls; b.onclick = fn; return b;
+}
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const fmtDay = ms => { const d = new Date(ms), z = { timeZone: 'Asia/Singapore' }; return d.toLocaleDateString('en-GB', { weekday: 'short', ...z }) + ' ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...z }); };
+// "Week 3 · Tue 12 Jan 2026": the week's name and the day it started (Singapore time)
+const labelOf = n => { const l = state && state.lectures.find(x => x.n === n); return l ? l.label + ' · ' + fmtDay(l.startedAt) : 'Week ' + n; };
+const nowMs = () => Date.now() + (window.qaSkew || 0);   // the server's clock
+const isLocked = q => nowMs() >= q.lockAt;
+let lockSig = '', lockTimer = null;
+// Redraw exactly when the next unlocked question locks.
+function scheduleLock() {
+  clearTimeout(lockTimer);
+  const next = Math.min(...state.questions.filter(q => !isLocked(q)).map(q => q.lockAt));
+  if (isFinite(next)) lockTimer = setTimeout(() => render(), Math.max(200, next - nowMs() + 150));
+}
+let editing = null; // { id, text } while the lecturer writes an answer
+
+// Questions the language screen held back: nobody else can see them until you approve.
+function renderReview() {
+  const box = $('review'); box.textContent = '';
+  const items = state.review || [];
+  if (!items.length) return;
+  const c = el('div', 'card'); c.style.borderColor = 'var(--bad)';
+  c.append(el('b', '', `Flagged for your review (${items.length})`),
+    el('div', 'muted', 'Hidden from other students until you decide. Rejected questions are kept in the history, not deleted.'));
+  for (const it of items) {
+    const row = el('div'); row.style.cssText = 'border-top:1px solid var(--line);margin-top:10px;padding-top:10px';
+    row.append(el('div', '', it.text),
+      el('div', 'meta', `${it.name || 'Anonymous'} · ${clock(it.createdAt)} · ${it.reason}`));
+    const act = el('div', 'row'); act.style.marginTop = '8px';
+    act.append(
+      btn('Approve and post', 'primary', () => call(`/questions/${it.id}/review`, 'POST', { decision: 'approve' })),
+      btn('Reject', 'danger', () => { if (confirm('Reject this question? It stays in the history but is never shown to students.')) call(`/questions/${it.id}/review`, 'POST', { decision: 'reject' }); }));
+    row.append(act); c.append(row);
+  }
+  box.append(c);
+}
+
+function render() {
+  if (!state) return;
+  lockSig = state.questions.filter(isLocked).map(q => q.id).join();
+  scheduleLock();
+  $('title').textContent = state.title;
+  document.title = state.title + ' – Lecturer';
+  renderReview();
+  const cur = state.currentWeek;
+  $('weekName').textContent = labelOf(cur);
+  $('newWeek').textContent = 'Start Week ' + (cur + 1);
+  const sig = state.lectures.map(l => l.n + ':' + l.label).join('|');
+  if (sig !== weekSig) { // rebuild the week menu only when the weeks change, so an open menu is not closed by a refresh
+    weekSig = sig;
+    const sel = $('weekSel'); sel.textContent = '';
+    for (const l of [...state.lectures].reverse()) { const o = document.createElement('option'); o.value = String(l.n); o.textContent = l.label + ' · ' + fmtDay(l.startedAt) + (l.n === cur ? ' (this week)' : ''); sel.append(o); }
+    const all = document.createElement('option'); all.value = 'all'; all.textContent = 'All weeks'; sel.append(all);
+  }
+  $('weekSel').value = weekFilter === 'current' ? String(cur) : weekFilter;
+  const inView = q => weekFilter === 'all' || q.week === (weekFilter === 'current' ? cur : Number(weekFilter));
+  const shownWeek = state.questions.filter(inView);
+  const open = shownWeek.filter(q => !q.answered);
+  const done = shownWeek.filter(q => q.answered);
+  $('nOpen').textContent = open.length; $('nDone').textContent = done.length;
+  $('tabOpen').classList.toggle('active', tab === 'open');
+  $('tabDone').classList.toggle('active', tab === 'done');
+  const shown = (tab === 'open' ? open : done).sort((a, b) => b.votes - a.votes || a.createdAt - b.createdAt);
+  const list = $('list'); list.textContent = '';
+  if (!shown.length) { list.append(el('div', 'empty', tab === 'open' ? 'No unanswered questions.' : 'Nothing answered yet.')); return; }
+  for (const q of shown) {
+    const card = el('div', 'card q');
+    const v = el('div', 'vote'); v.innerHTML = '▲<small></small>'; v.querySelector('small').textContent = q.votes;
+    const body = el('div', 'body');
+    const t = el('div', 'text', q.text); t.style.fontSize = '1.1rem';
+    const meta = el('div', 'meta', `${q.name || 'Anonymous'} · ${clock(q.createdAt)}`);
+    if (weekFilter === 'all') meta.append(el('span', 'hand', labelOf(q.week)));
+    if (q.edited) meta.append(el('span', 'edited', 'edited'));
+    if (isLocked(q)) { const lk = el('span', 'hand', '🔒 Locked'); lk.title = 'Students can no longer edit or withdraw this question'; meta.append(lk); }
+    if (q.handUp) {
+      const h = el('span', 'hand', '✋ Asked in class');
+      if (q.handUpOk) { const t = el('span', '', ' ✓'); t.style.cssText = 'color:var(--good);font-weight:600'; h.append(t); }
+      h.title = 'Marked by the student. Tap Confirm once you have seen or heard them ask it.';
+      meta.append(h);
+      const chk = el('button', 'small' + (q.handUpOk ? ' on' : ''), q.handUpOk ? '✓ Confirmed' : '✓ Confirm');
+      chk.style.marginLeft = '6px';
+      chk.title = q.handUpOk ? 'Tap to remove your confirmation' : 'Confirm that this student asked it in class';
+      chk.onclick = () => call(`/questions/${q.id}/handupok`, 'POST', { ok: !q.handUpOk });
+      meta.append(chk);
+    }
+    if (q.followUps) meta.append(el('span', 'hand', '💬 ' + q.followUps + ' follow-up' + (q.followUps === 1 ? '' : 's')));
+    body.append(t, meta);
+    if (q.replyTo) { const ref = el('div', 'muted', '↪ Follow-up to “' + q.replyTo.text + '” (' + labelOf(q.replyTo.week) + ')'); ref.style.marginTop = '4px'; body.append(ref); }
+
+    const isEditing = editing && editing.id === q.id;
+    if (isEditing) {
+      const ta = el('textarea'); ta.maxLength = 2000; ta.value = editing.text; ta.placeholder = 'Type your answer for the students…';
+      ta.oninput = () => { editing.text = ta.value; };
+      ta.style.marginTop = '8px';
+      const row = el('div', 'row'); row.style.marginTop = '6px';
+      row.append(
+        btn('Save answer', 'primary', async () => { await call(`/questions/${q.id}/answer`, 'POST', { answer: editing.text }); editing = null; render(); }),
+        btn('Cancel', '', () => { editing = null; render(); }));
+      body.append(ta, row);
+      setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+    } else {
+      if (q.answer) {
+        const a = el('div', 'answer');
+        a.append(el('span', 'who', `Your answer · 👍 ${q.noted} noted`), document.createTextNode(q.answer));
+        body.append(a);
+      }
+      const actions = el('div', 'row'); actions.style.marginTop = '8px';
+      actions.append(
+        btn(q.answer ? 'Edit answer' : 'Write answer', q.answer ? '' : 'primary', () => { editing = { id: q.id, text: q.answer || '' }; render(); }),
+        btn(q.answered ? 'Mark unanswered' : '✓ Answered in Class', '',
+          () => call(`/questions/${q.id}/answered`, 'POST', { answered: !q.answered })),
+        btn('Delete', 'danger', async () => {
+          const t = await ensureToken();
+          if (t === null) return;
+          if (!confirm('Permanently delete this question and its votes? This cannot be undone.')) return;
+          const r = await call(`/questions/${q.id}`, 'DELETE', {}, '&confirm=delete', { 'x-lecturer-token': t });
+          if (r.status === 401) { sessionStorage.removeItem('qa-token'); alert('Your lecturer sign-in expired. Press Delete again to sign in.'); }
+        }));
+      body.append(actions);
+    }
+    card.append(v, body); list.append(card);
+  }
+}
+
+setInterval(() => { if (state && state.questions.filter(isLocked).map(q => q.id).join() !== lockSig) render(); }, 10000);
+
+const poller = startPolling({
+  code, client: 'host', key,
+  onStatus: s => $('conn').textContent = s,
+  onState: s => {
+    state = s;
+    if (!state.isHost) { poller.stop(); document.body.innerHTML = '<main><p class="error">Invalid lecturer key. <a href="/lecturer">Go back</a></p></main>'; return; }
+    render();
+  },
+});
+</script>
+</body>
+</html>
