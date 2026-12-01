@@ -7,10 +7,10 @@ Students join with a QR code or a 5-letter code, post questions and upvote each 
 **Live site:** https://nusqna-dc-701e.vercel.app
 
 ## Using it in a lecture
-1. Open the live site, click **Lecturer sign-in**, enter the lecturer passcode, then click **Start a new session**. Show the lecturer page on the projector: the QR code and code are at the top. Students only see the join box on the home page and can't reach any lecturer controls.
+1. Open the live site, click **Access** under "Lecturer: Manage the app", enter the lecturer passcode, then open a module (or press **Start a new module** the first time). Students only see the join box on the home page and can't reach any lecturer controls.
 2. Show the lecturer page on the projector. It displays a QR code, the join link and a 5-letter code.
 3. Students scan the QR code (or enter the code), type questions, and tap ▲ to upvote.
-4. Mark questions answered, delete them, or close and reopen submissions from the lecturer page.
+4. Answer questions, mark them answered, delete them, or open and close posting from the lecturer page.
 
 Keep the lecturer page's address private: it contains the lecturer key. "Resume last session" on the home page brings it back on the same browser.
 
@@ -24,7 +24,7 @@ A session is a **module**: it keeps one code and one QR for as many weekly lectu
 
 ## What students and the lecturer can do
 **Students** (home page, join with the session code):
-- Post a question (name optional), upvote others' questions, and see the lecturer's written answers.
+- Post a question (their name as registered with the school is required and is remembered on the device), upvote others' questions, and see the lecturer's written answers. Posting is open only during the lecture window (see above); reading and voting always work.
 - Edit or withdraw their own question for 15 minutes after posting, as long as it is not answered yet. After that it is locked automatically. Withdrawing hides it; the text stays in the database.
 - Tick **Noted** on an answer to show they have read it, and mark their own question **Asked in class** (hand-up icon).
 - Questions with vulgar, hateful or threatening language are held for the lecturer's review. Only the author sees a held question, marked "Waiting for lecturer review".
@@ -33,13 +33,14 @@ A session is a **module**: it keeps one code and one QR for as many weekly lectu
 - Start a session, show the QR code and code, write or edit answers, mark a question "Answered in Class", and confirm a student's ✋ with your ✓. Questions lock for students 15 minutes after they are posted (a 🔒 Locked badge shows on your page); there is no button for this, the server does it.
 - Approve or reject held questions in the review queue. Rejected questions are kept, never shown to students.
 - Delete a question (needs the passcode again, plus a confirmation), and browse session history grouped by the day students posted.
+- Delete a whole module from the **Delete** button on the `/lecturer` page. It asks you to type the module's code, then removes every week, question, answer and vote permanently.
 
 **Appearance:** every page has an Auto/Light/Dark toggle and a Colours picker (Sunset, Ocean, Forest, Violet, Rose), remembered per device.
 
 **Language screen:** `lib/moderation.js` is a basic word and phrase check. It will miss things, so the lecturer can still reject or hide questions. It can be replaced by a smarter check later.
 
 ## How it works
-- `public/` holds the pages (home, student `ask.html`, lecturer `host.html`).
+- `public/` holds the pages: home (`index.html`, with the banner photo `hero.jpg`), student `ask.html`, lecturer sign-in and module list `lecturer.html`, and the lecturer's session page `host.html`.
 - `lib/handler.js` is the API. Pages check for changes every 2 seconds; the server answers with just a version number when nothing changed.
 - `lib/store-upstash.js` stores data in Redis. `lib/store-file.js` stores it in `data.json` for local use.
 - `api/index.js` is the Vercel function. `vercel.json` rewrites `/api/*` to it.
@@ -56,14 +57,14 @@ Open http://localhost:3000/lecturer as the lecturer. With no `LECTURER_PASSCODE`
 - Project `nusqna` on Vercel, with an Upstash Redis database connected through the Vercel Marketplace (free plan, Singapore).
 - The app reads `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`).
 - Lecturer sign-in needs the environment variable `LECTURER_PASSCODE` (Vercel project, Settings, Environment Variables, tick Sensitive). Without it, starting a session is refused on Vercel. Changing it needs a redeploy, and the passcode is never stored in the code. Sign-in allows one attempt every 2 seconds per IP address, and signing in gives a 30-minute token for starting sessions. The lecturer page of a running session is protected by its own private key in the address.
-- To redeploy with the CLI: `npm i -g vercel`, `vercel login`, `vercel link`, then `vercel --prod`.
+- To redeploy with the CLI: `npm i -g vercel`, `vercel login`, `vercel link --project nusqna --scope dc-701e`, then `vercel deploy --prod --yes`. A GitHub push does not deploy by itself.
 - `public/qrcode.js` is only used locally. On Vercel the lecturer page loads the same library (qrcode-generator 2.0.4, MIT) from jsDelivr.
 
 ## Data retention
 - Sessions, questions and votes are kept for at least a year. Nothing in Redis has an expiry, so nothing disappears on its own. (The 5-second "one question at a time" cooldown marker is the only key that expires, and it isn't stored data.)
 - Deleting needs approval:
   - The lecturer's **Delete** button asks "Permanently delete this question and its votes?" first, and the server refuses any delete request that doesn't carry `?confirm=delete`.
-  - Whole sessions are never deleted by the app. To clear out old ones, run `node scripts/purge-old.js` in a terminal. It lists sessions older than 365 days (never fewer) and deletes them only if you type `DELETE`. To purge the live database, first set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the Upstash console in that terminal.
+  - A whole module can be deleted only by the signed-in lecturer, who must type its code to confirm (the server also needs the passcode token, the module's key and `?confirm=delete`). Nothing else deletes sessions. To clear out old ones in bulk, run `node scripts/purge-old.js` in a terminal. It lists sessions older than 365 days (never fewer) and deletes them only if you type `DELETE`. To purge the live database, first set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the Upstash console in that terminal.
 - Sessions created before this change (test data) still carry the old 7-day expiry.
 - The free Upstash plan holds 250 MB. Text questions use very little, but check usage in Upstash from time to time.
 
