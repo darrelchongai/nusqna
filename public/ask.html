@@ -30,9 +30,9 @@
       <button class="primary" id="send" type="submit">Send question</button>
     </div>
     <ol class="muted" style="margin:8px 0 0;padding-left:20px">
-      <li>All questions, including those asked in the class (indicate 'asked in class' using the app button), are to be posted for class participation rating.</li>
-      <li>You can edit or withdraw your question after posting for 15 minutes, then it will be locked.</li>
-      <li>To clarify any earlier question in the chat, tap “Follow up”.</li>
+      <li>Questions are encouraged to improve learning outcomes.</li>
+      <li>Questions asked in the class are to be recorded as well in the app, indicating 'asked in class'.</li>
+      <li>Questions posted can be edited or withdrawn within a 15 minutes timeframe.</li>
       <li>Questions posted are kept for at least a year.</li>
       <li>Questions with vulgar, hateful or threatening language will be declined with disciplinary actions.</li>
     </ol>
@@ -123,6 +123,12 @@ function closedText() {
 }
 let postSig = '';
 const fmtDay = ms => { const d = new Date(ms), z = { timeZone: 'Asia/Singapore' }; return d.toLocaleDateString('en-GB', { weekday: 'short', ...z }) + ' ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...z }); };
+// When a question was posted (Singapore time): "7:42 pm", or "Mon 11 Jan, 7:42 pm" when it was not posted today.
+const sgDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Singapore' });
+const fmtPosted = ms => {
+  const t = new Date(ms).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Singapore' });
+  return sgDay(ms) === sgDay(nowMs()) ? t : new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Singapore' }) + ', ' + t;
+};
 // "Week 3 · Tue 12 Jan 2026": the week's name and the day it started (Singapore time)
 const weekName = n => { const l = lastState && lastState.lectures.find(x => x.n === n); return l ? l.label + ' · ' + fmtDay(l.startedAt) : 'Week ' + n; };
 let lockSig = '', lockTimer = null;
@@ -169,7 +175,7 @@ function card(q) {
     body.append(el('div', 'text', q.text));
   }
 
-  const meta = el('div', 'meta', (q.name || 'Anonymous') + (q.mine ? ' (you)' : ''));
+  const meta = el('div', 'meta', (q.name || 'Anonymous') + (q.mine ? ' (you)' : '') + ' · ' + fmtPosted(q.createdAt));
   if (q.edited) meta.append(el('span', 'edited', 'edited'));
   if (q.handUp) {
     const h = el('span', 'hand', '✋ Asked in class');

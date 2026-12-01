@@ -36,6 +36,7 @@ Rules enforced on the server (the pages mirror them but the server is authoritat
 - A question is locked to its author (no edit or withdraw) 15 minutes after posting (`LOCK_MS`, test override `QA_LOCK_MINUTES`).
 - Student name is required (at least 2 characters, max 80); question max 250 characters.
 - `lib/moderation.js` screens text and name; flagged questions get `hold` and appear only to their author until the lecturer approves or rejects them. Rejected and withdrawn questions stay in the database.
+- `GET /export` (host key required) returns every question of a module including held, rejected and withdrawn ones, without author or voter ids; `public/export.js` turns it into an .xlsx in the browser (SheetJS from cdnjs, CSV fallback).
 - Lecturer auth: `LECTURER_PASSCODE` env var; `/api/lecturer/verify` returns a 30-minute HMAC token. Starting a module, history, and every delete need the token. Each module also has a private `hostKey` (in the lecturer page URL) required for lecturer routes. Deleting a question or a whole module additionally requires `?confirm=delete`.
 
 ## Working agreements with the owner

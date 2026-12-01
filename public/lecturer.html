@@ -50,6 +50,7 @@
     <div id="historyList" class="muted">Loading…</div>
   </div>
 </main>
+<script src="export.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let token = null;
@@ -99,7 +100,14 @@ function renderModules(days) {
     const del = el('button', '', 'Delete');
     del.title = 'Permanently delete this module and all its questions';
     del.onclick = () => deleteModule(m);
-    const btns = el('div', 'row'); btns.append(open, del);
+    const xl = el('button', '', 'Excel');
+    xl.title = 'Download all questions and answers of this module';
+    xl.onclick = async () => {
+      xl.disabled = true; const old = xl.textContent; xl.textContent = 'Preparing…';
+      try { alert(await downloadModuleExcel(m.code, m.hostKey)); } catch (e) { alert(e.message || 'Could not download.'); }
+      xl.disabled = false; xl.textContent = old;
+    };
+    const btns = el('div', 'row'); btns.append(open, xl, del);
     row.append(info, btns);
     box.append(row);
   }

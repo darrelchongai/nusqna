@@ -33,6 +33,7 @@ A session is a **module**: it keeps one code and one QR for as many weekly lectu
 - Start a session, show the QR code and code, write or edit answers, mark a question "Answered in Class", and confirm a student's ✋ with your ✓. Questions lock for students 15 minutes after they are posted (a 🔒 Locked badge shows on your page); there is no button for this, the server does it.
 - Approve or reject held questions in the review queue. Rejected questions are kept, never shown to students.
 - Delete a question (needs the passcode again, plus a confirmation), and browse session history grouped by the day students posted.
+- **Download Excel** (session page, or **Excel** next to each module on `/lecturer`): one workbook with a Questions sheet (every week, with names, posted times, answers, votes, Noted counts, asked-in-class flags, edits, follow-ups and held/rejected/withdrawn status) and a Summary sheet with per-week counts. It is built in the browser with SheetJS from cdnjs (`public/export.js`), and falls back to a CSV file if the library cannot load. The data comes from `GET /api/sessions/:code/export`, which needs the module's lecturer key.
 - Delete a whole module from the **Delete** button on the `/lecturer` page. It asks you to type the module's code, then removes every week, question, answer and vote permanently.
 
 **Appearance:** every page has an Auto/Light/Dark toggle and a Colours picker (Sunset, Ocean, Forest, Violet, Rose), remembered per device.
