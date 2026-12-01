@@ -96,9 +96,29 @@ function renderModules(days) {
     info.append(t, el('div', 'muted', 'Code ' + m.code + ' · ' + m.weeks + ' week' + (m.weeks === 1 ? '' : 's') + ' · ' + m.questions + ' question' + (m.questions === 1 ? '' : 's') + ' · last activity ' + m.last));
     const open = el('button', 'primary', 'Open');
     open.onclick = () => location.href = `/host?code=${m.code}&key=${m.hostKey}`;
-    row.append(info, open);
+    const del = el('button', '', 'Delete');
+    del.title = 'Permanently delete this module and all its questions';
+    del.onclick = () => deleteModule(m);
+    const btns = el('div', 'row'); btns.append(open, del);
+    row.append(info, btns);
     box.append(row);
   }
+}
+
+// Deleting a module is permanent, so the lecturer must type its code to confirm.
+async function deleteModule(m) {
+  const typed = prompt(
+    'DELETE MODULE\n\n' + m.title + ' (code ' + m.code + ')\n' + m.weeks + ' week' + (m.weeks === 1 ? '' : 's') + ', ' + m.questions + ' question' + (m.questions === 1 ? '' : 's') +
+    '\n\nThis permanently removes the module, every week, all questions, answers and votes. The QR code and link stop working. It cannot be undone.\n\nTo confirm, type the module code (' + m.code + '):');
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== m.code) { alert('The code did not match, so nothing was deleted.'); return; }
+  try {
+    const r = await fetch(`/api/sessions/${m.code}?key=${encodeURIComponent(m.hostKey)}&confirm=delete`, { method: 'DELETE', headers: { 'x-lecturer-token': token } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(d.error || 'Could not delete the module.'); return; }
+    try { const last = JSON.parse(localStorage.getItem('qa-host') || 'null'); if (last && last.code === m.code) { localStorage.removeItem('qa-host'); $('resume').hidden = true; } } catch {}
+    loadHistory();
+  } catch { alert('Could not reach the server. Nothing was deleted.'); }
 }
 
 async function loadHistory() {
