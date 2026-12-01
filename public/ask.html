@@ -19,13 +19,14 @@
       <button type="button" class="small" id="replyClear">✕ Cancel</button>
     </div>
     <label for="text">Your question</label>
-    <textarea id="text" maxlength="500" placeholder="Type your question…" required></textarea>
-    <label for="name">Name (optional – leave blank to stay anonymous)</label>
-    <input id="name" maxlength="40" autocomplete="off">
+    <textarea id="text" maxlength="250" placeholder="Type your question…" required></textarea>
+    <label for="name">Your name, as registered with the school (required)</label>
+    <input id="name" maxlength="80" autocomplete="name" placeholder="Full name as in your student record" required>
+    <p class="muted" style="margin:4px 0 0">Your name is remembered on this device, so you only type it once.</p>
     <p class="error" id="err"></p>
     <p class="notice" id="notice"></p>
     <div class="row end">
-      <span class="muted"><span id="count">0</span>/500</span>
+      <span class="muted"><span id="count">0</span>/250</span>
       <button class="primary" id="send" type="submit">Send question</button>
     </div>
     <p class="muted" style="margin:8px 0 0">Questions with vulgar, hateful or threatening language are held for the lecturer to review before they appear. You can edit or withdraw your own question for 15 minutes after posting, then it is locked. To clarify an earlier question, tap “Follow up” on it. Names and questions are kept for at least a year.</p>
@@ -79,8 +80,11 @@ $('text').oninput = () => $('count').textContent = $('text').value.length;
 $('ask').onsubmit = async e => {
   e.preventDefault();
   $('err').textContent = ''; $('notice').textContent = '';
+  const nm = $('name').value.replace(/\s+/g, ' ').trim();
+  if (nm.length < 2) { $('err').textContent = 'Please enter your name as registered with the school.'; $('name').focus(); return; }
+  $('name').value = nm;
   $('send').disabled = true;
-  localStorage.setItem('qa-name', $('name').value);
+  try { localStorage.setItem('qa-name', nm); } catch {}
   try {
     const r = await api('/questions', { text: $('text').value, name: $('name').value, replyTo: replyTarget ? replyTarget.id : undefined });
     const data = await r.json().catch(() => ({}));
@@ -120,7 +124,7 @@ function card(q) {
   const body = el('div', 'body');
   const isEditing = editing && editing.id === q.id;
   if (isEditing) {
-    const ta = el('textarea'); ta.maxLength = 500; ta.value = editing.text;
+    const ta = el('textarea'); ta.maxLength = 250; ta.value = editing.text;
     ta.oninput = () => { editing.text = ta.value; };
     const err = el('p', 'error', editing.err || '');
     const row = el('div', 'row');

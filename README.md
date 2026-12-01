@@ -71,4 +71,4 @@ Measured with a stand-in database on a 100-student test (everyone asks a questio
 
 ## Limits to know
 - The free Upstash plan allows 500,000 commands a month. Each open page makes a request every 2 seconds, so check usage after the first large lecture. A longer polling interval (`everyMs` in `public/poll.js`) cuts usage.
-- One question per student every 5 seconds, up to 500 characters. Anyone with the code can join, and there are no student accounts.
+- One question per student every 5 seconds, up to 250 characters, and a name as registered with the school is required (remembered on the device). Anyone with the code can join, and there are no student accounts.
