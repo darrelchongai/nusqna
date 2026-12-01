@@ -27,7 +27,7 @@ body { position: relative; }
 body::before { content: ""; display: block; height: 6px; background: var(--grad); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg) linear-gradient(180deg, color-mix(in srgb, var(--a1) 12%, transparent), transparent 280px) no-repeat; color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 720px; margin: 0 auto; padding: 16px; }
+main { max-width: 720px; margin: 0 auto; padding: 44px 16px 16px; }
 h1 { font-size: 1.4rem; margin: 8px 0 4px; }
 h2 { font-size: 1.05rem; margin: 20px 0 8px; }
 .muted { color: var(--muted); font-size: .9rem; }

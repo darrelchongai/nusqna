@@ -5,3 +5,6 @@ data.json
 .vercel/
 .claude/
 *.log
+
+.vercel
+.env*
